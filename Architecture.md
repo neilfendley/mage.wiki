@@ -2,51 +2,41 @@
 
 ## System Overview
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                        Java (XMage)                         │
-│                                                             │
-│  ┌───────────┐  ┌──────────────┐  ┌──────────────────────┐ │
-│  │ GameImpl   │  │ HumanPlayer  │  │ ComputerPlayerMCTS2  │ │
-│  │ (engine)   │  │ (recording)  │  │ (MCTS + NN search)   │ │
-│  └─────┬─────┘  └──────┬───────┘  └──────────┬───────────┘ │
-│        │               │                      │             │
-│        │        ┌──────┴───────┐    ┌─────────┴──────────┐  │
-│        │        │ GameRecorder │    │ StateEncoder        │  │
-│        │        │ (interface)  │    │ ActionEncoder       │  │
-│        │        └──────┬───────┘    │ PlayerRecorder      │  │
-│        │               │            └─────────┬──────────┘  │
-│        │        ┌──────┴───────┐              │             │
-│        │        │PlayerRecorder│◄─────────────┘             │
-│        │        └──────┬───────┘                            │
-│        │               │                                    │
-│        │        ┌──────┴────────────┐                       │
-│        │        │LabeledStateWriter │──► .hdf5 files        │
-│        │        └───────────────────┘                       │
-│        │                                                    │
-│  ┌─────┴──────────────────┐                                 │
-│  │ RLTrainingDataCollector│  (onGameStart / onGameEnd)      │
-│  └────────────────────────┘                                 │
-└─────────────────────────────────────────────────────────────┘
-          │                              ▲
-          │ HTTP/msgpack                 │
-          ▼                              │
-┌─────────────────────────────────────────────────────────────┐
-│                     Python (MageZero)                        │
-│                                                             │
-│  ┌────────────┐  ┌───────────┐  ┌────────────────────────┐ │
-│  │ dataset.py │  │ train.py  │  │ server.py              │ │
-│  │ (HDF5 →    │  │ (PyTorch  │  │ (Flask inference       │ │
-│  │  tensors)  │  │  training)│  │  server)               │ │
-│  └─────┬──────┘  └─────┬─────┘  └────────────────────────┘ │
-│        │               │                                    │
-│        └───────┬───────┘                                    │
-│                │                                            │
-│         ┌──────┴──────┐                                     │
-│         │   Net       │  EmbeddingBag(2M→512) → 256 hidden  │
-│         │  (model)    │  → 4 policy heads + 1 value head    │
-│         └─────────────┘                                     │
-└─────────────────────────────────────────────────────────────┘
+```mermaid
+graph TB
+    subgraph Java["Java (XMage)"]
+        GameImpl["GameImpl<br/>(game engine)"]
+        HumanPlayer["HumanPlayer<br/>(recording hooks)"]
+        MCTS2["ComputerPlayerMCTS2<br/>(MCTS + NN search)"]
+
+        GameRecorder["GameRecorder<br/>(interface)"]
+        PlayerRecorder["PlayerRecorder<br/>(StateEncoder + ActionEncoder)"]
+        LSW["LabeledStateWriter"]
+        Collector["RLTrainingDataCollector<br/>(onGameStart / onGameEnd)"]
+
+        GameImpl --- HumanPlayer
+        GameImpl --- MCTS2
+        HumanPlayer --> GameRecorder
+        GameRecorder --> PlayerRecorder
+        MCTS2 --> PlayerRecorder
+        PlayerRecorder --> LSW
+        Collector -->|attaches recorder| HumanPlayer
+        Collector -->|writes on game end| LSW
+    end
+
+    subgraph Python["Python (MageZero)"]
+        dataset["dataset.py<br/>(HDF5 → tensors)"]
+        train["train.py<br/>(PyTorch training)"]
+        server["server.py<br/>(Flask inference)"]
+        model["Net<br/>EmbeddingBag(2M→512) → 256<br/>→ 4 policy heads + value"]
+
+        dataset --> train
+        train --> model
+        model --> server
+    end
+
+    LSW -->|".hdf5 files"| dataset
+    MCTS2 <-->|"HTTP / msgpack"| server
 ```
 
 ## Module Dependencies
